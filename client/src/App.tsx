@@ -72,6 +72,7 @@ const beltOptions = ["Branca", "Cinza", "Amarela", "Laranja", "Verde", "Azul", "
 const emptyStudentForm = {
   fullName: "",
   email: "",
+  password: "",
   birthDate: "",
   cpf: "",
   phoneDdd: "",
@@ -173,6 +174,8 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
   const [email, setEmail] = useState(() => localStorage.getItem(rememberedLoginKey) ?? "");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [resetRequestId, setResetRequestId] = useState(() => localStorage.getItem("password-reset-receipt") ?? "");
+  const [resetStatusMessage, setResetStatusMessage] = useState("");
   const [rememberMe, setRememberMe] = useState(() => Boolean(localStorage.getItem(rememberedLoginKey)));
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -220,6 +223,29 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
     };
   }, []);
 
+  useEffect(() => {
+    if (!resetRequestId) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    async function checkStatus() {
+      try {
+        const result = await request<{ status: string }>(`/auth/password-reset/${resetRequestId}/status`);
+        if (cancelled) return;
+        if (result.status !== "pending") {
+          setResetStatusMessage(result.status === "rejected"
+            ? "Sua solicitação foi recusada."
+            : "Sua senha foi redefinida. Entre em contato com o professor para obter a nova senha.");
+          return;
+        }
+      } catch {
+        // Retry transient failures without interrupting login.
+      }
+      if (!cancelled) timer = window.setTimeout(checkStatus, 30000);
+    }
+    void checkStatus();
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [resetRequestId]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
@@ -231,6 +257,7 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
         body: JSON.stringify({ email, password })
       });
       onLogin(session, rememberMe);
+      localStorage.removeItem("password-reset-receipt");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível entrar.");
     } finally {
@@ -266,11 +293,14 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
     setMessage("");
     setLoading(true);
     try {
-      await request("/auth/password-reset", undefined, {
+      const receipt = await request<{ id: string }>("/auth/password-reset", undefined, {
         method: "POST",
         body: JSON.stringify({ email, phone })
       });
       setMessage("Solicitação enviada ao administrador.");
+      localStorage.setItem("password-reset-receipt", receipt.id);
+      setResetRequestId(receipt.id);
+      setResetStatusMessage("");
       setMode("login");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Não foi possível solicitar recuperação.");
@@ -418,6 +448,8 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
             </button>
           </form>
         )}
+
+        {resetStatusMessage && <p role="status" className="text-sm text-royal-gold">{resetStatusMessage}</p>}
 
         {mode === "reset" && (
           <form className="login-form" onSubmit={submitReset}>
@@ -575,6 +607,7 @@ function UsersPanel({ token }: { token: string }) {
   const registrations = useApi<RegistrationRequest[]>("/admin/registration-requests", token);
   const resets = useApi<PasswordResetRequest[]>("/admin/password-reset-requests", token);
   const [resetPasswords, setResetPasswords] = useState<Record<string, string>>({});
+  const [visibleResetPasswords, setVisibleResetPasswords] = useState<Record<string, boolean>>({});
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
   const [reviewingRegistrationId, setReviewingRegistrationId] = useState<string | null>(null);
@@ -610,12 +643,14 @@ function UsersPanel({ token }: { token: string }) {
 
     setReviewingResetId(id);
     try {
+      const body = status === "resolved" ? { status, newPassword } : { status };
       await request(`/admin/password-reset-requests/${id}`, token, {
         method: "PATCH",
-        body: JSON.stringify({ status, newPassword })
+        body: JSON.stringify(body)
       });
       setMessage(status === "resolved" ? "Senha redefinida. O aluno já pode acessar com a nova senha." : "Solicitação recusada.");
       setResetPasswords(({ [id]: _removed, ...rest }) => rest);
+      setVisibleResetPasswords(({ [id]: _removed, ...rest }) => rest);
       resets.reload();
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Não foi possível revisar a recuperação de senha.");
@@ -659,14 +694,25 @@ function UsersPanel({ token }: { token: string }) {
               <p className="font-bold text-white">{item.user_name ?? "Usuário não localizado"}</p>
               <p className="mt-1 text-sm text-royal-muted">{item.email ?? "Sem e-mail"} · {item.phone ?? "Sem telefone"}</p>
               <div className="mt-3 grid gap-2 md:grid-cols-[1fr_auto_auto]">
-                <Input
-                  type="password"
-                  placeholder="Nova senha: 6 a 12 com especial"
-                  minLength={6}
-                  maxLength={12}
-                  value={resetPasswords[item.id] ?? ""}
-                  onChange={(event) => setResetPasswords({ ...resetPasswords, [item.id]: event.target.value })}
-                />
+                <div className="relative">
+                  <Input
+                    className="pr-11"
+                    type={visibleResetPasswords[item.id] ? "text" : "password"}
+                    placeholder="Nova senha: 6 a 12 com especial"
+                    minLength={6}
+                    maxLength={12}
+                    value={resetPasswords[item.id] ?? ""}
+                    onChange={(event) => setResetPasswords({ ...resetPasswords, [item.id]: event.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-zinc-400 hover:text-white"
+                    onClick={() => setVisibleResetPasswords({ ...visibleResetPasswords, [item.id]: !visibleResetPasswords[item.id] })}
+                    aria-label={visibleResetPasswords[item.id] ? "Ocultar nova senha" : "Visualizar nova senha"}
+                  >
+                    {visibleResetPasswords[item.id] ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
                 <Button disabled={reviewingResetId === item.id} onClick={() => reviewReset(item.id, "resolved")}>Redefinir</Button>
                 <Button disabled={reviewingResetId === item.id} variant="danger" onClick={() => reviewReset(item.id, "rejected")}>Recusar</Button>
               </div>
@@ -1035,6 +1081,7 @@ function StudentsPanel({ token, role }: { token: string; role: Session["user"]["
   const plans = useApi<MembershipPlan[]>("/plans", token);
   const [form, setForm] = useState(emptyStudentForm);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
+  const [showStudentPassword, setShowStudentPassword] = useState(false);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [deletingStudentId, setDeletingStudentId] = useState<string | null>(null);
@@ -1061,6 +1108,7 @@ function StudentsPanel({ token, role }: { token: string; role: Session["user"]["
       });
       setForm(emptyStudentForm);
       setEditingStudentId(null);
+      setShowStudentPassword(false);
       reload();
     } finally {
       setSaving(false);
@@ -1069,9 +1117,11 @@ function StudentsPanel({ token, role }: { token: string; role: Session["user"]["
 
   function editStudent(student: Student) {
     setEditingStudentId(student.id);
+    setShowStudentPassword(false);
     setForm({
       fullName: student.full_name,
       email: student.email ?? "",
+      password: "",
       birthDate: student.birth_date ? student.birth_date.slice(0, 10) : "",
       cpf: student.cpf ?? "",
       phoneDdd: student.phone_ddd ?? "",
@@ -1092,6 +1142,7 @@ function StudentsPanel({ token, role }: { token: string; role: Session["user"]["
   function cancelEdit() {
     setEditingStudentId(null);
     setForm(emptyStudentForm);
+    setShowStudentPassword(false);
   }
 
   async function deleteStudent(student: Student) {
@@ -1138,6 +1189,30 @@ function StudentsPanel({ token, role }: { token: string; role: Session["user"]["
               <p className="text-sm font-bold text-white">Contato</p>
               <Field label="E-mail" hint="Usado para acesso e avisos">
                 <Input placeholder="aluno@email.com" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+              </Field>
+              <Field label="Nova senha" hint="Preencha somente se quiser alterar a senha do aluno">
+                <div className="relative">
+                  <Input
+                    className="pr-11"
+                    type={showStudentPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="6 a 12 caracteres com especial"
+                    minLength={6}
+                    maxLength={12}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-zinc-400 hover:text-white"
+                    onClick={() => setShowStudentPassword((visible) => !visible)}
+                    aria-label={showStudentPassword ? "Ocultar nova senha" : "Visualizar nova senha"}
+                    aria-pressed={showStudentPassword}
+                    title={showStudentPassword ? "Ocultar senha" : "Visualizar senha"}
+                  >
+                    {showStudentPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
               </Field>
               <div className="grid grid-cols-[92px_1fr] gap-2">
                 <Field label="DDD">

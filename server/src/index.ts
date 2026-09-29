@@ -177,6 +177,7 @@ const planPayloadSchema = z.object({
 const studentPayloadSchema = z.object({
   fullName: z.string().min(3),
   email: z.string().email().optional().or(z.literal("")),
+  password: passwordSchema.optional().or(z.literal("")),
   phoneDdd: z.string().max(3).optional().or(z.literal("")),
   phone: z.string().optional().or(z.literal("")),
   birthDate: z.string().optional().or(z.literal("")),
@@ -328,6 +329,20 @@ app.post("/api/auth/password-reset", authLimiter, async (req, res) => {
   res.status(201).json(result.rows[0]);
 });
 
+// The random request UUID is a receipt: expose only its status, never account details.
+app.get("/api/auth/password-reset/:id/status", async (req, res) => {
+  if (!z.string().uuid().safeParse(req.params.id).success) {
+    return res.status(400).json({ message: "Solicitação inválida." });
+  }
+  res.setHeader("Cache-Control", "no-store");
+  const result = await query<{ status: string }>(
+    "SELECT status FROM password_reset_requests WHERE id = $1",
+    [req.params.id]
+  );
+  if (!result.rows[0]) return res.status(404).json({ message: "Solicitação não encontrada." });
+  res.json({ status: result.rows[0].status });
+});
+
 app.get("/api/admin/registration-requests", requireAuth, requireRole(["admin"]), requirePermission("registrations"), async (_req, res) => {
   const result = await query(
     `SELECT id, full_name, email, phone, status, requested_at, reviewed_at, note
@@ -435,7 +450,10 @@ app.get("/api/admin/password-reset-requests", requireAuth, requireRole(["admin"]
 
 app.patch("/api/admin/password-reset-requests/:id", requireAuth, requireRole(["admin"]), requirePermission("users"), async (req, res) => {
   const parsed = z
-    .object({ status: z.enum(["resolved", "rejected"]), newPassword: passwordSchema.optional(), note: z.string().optional() })
+    .discriminatedUnion("status", [
+      z.object({ status: z.literal("resolved"), newPassword: passwordSchema, note: z.string().optional() }),
+      z.object({ status: z.literal("rejected"), note: z.string().optional() })
+    ])
     .safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Dados inválidos." });
   if (parsed.data.status === "resolved" && !parsed.data.newPassword) {
@@ -487,7 +505,7 @@ app.patch("/api/admin/password-reset-requests/:id", requireAuth, requireRole(["a
        SET status = $1, reviewed_at = now(), reviewed_by = $2, note = $3, user_id = COALESCE(user_id, $5)
        WHERE id = $4
        RETURNING *`,
-      [parsed.data.status, req.user?.id, parsed.data.note ?? "", req.params.id, userId]
+      [parsed.data.status, req.user?.id, parsed.data.note ?? (parsed.data.status === "rejected" ? "Sua solicitação foi recusada." : ""), req.params.id, userId]
     );
 
     await client.query("COMMIT");
@@ -876,6 +894,13 @@ app.put("/api/students/:id", requireAuth, requireRole(["admin", "teacher"]), req
     if (!result.rows[0]) {
       await client.query("ROLLBACK");
       return res.status(404).json({ message: "Aluno não encontrado." });
+    }
+
+    if (parsed.data.password && result.rows[0].user_id) {
+      await client.query("UPDATE users SET password_hash = $1 WHERE id = $2", [
+        await bcrypt.hash(parsed.data.password, 10),
+        result.rows[0].user_id
+      ]);
     }
 
     await syncMembershipPayment(client, String(req.params.id), parsed.data.planId, parsed.data.billingDueDate);
@@ -2836,6 +2861,10 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
   res.status(500).json({ message: "Erro interno no servidor." });
 });
 
-app.listen(port, () => {
-  console.log(`Filhos do Rei BJJ API em http://localhost:${port}/api`);
-});
+export default app;
+
+if (!process.env.VERCEL) {
+  app.listen(port, () => {
+    console.log(`Filhos do Rei BJJ API em http://localhost:${port}/api`);
+  });
+}
