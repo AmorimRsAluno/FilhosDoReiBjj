@@ -1,5 +1,6 @@
 import { billingRouter } from "./billing/router.js";
 import { createBillingPool } from "./billing/database.js";
+import { startEmbeddedProcessor } from "./billing/processor.js";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
@@ -2872,7 +2873,20 @@ app.use((error: unknown, _req: express.Request, res: express.Response, _next: ex
 export default app;
 
 if (!process.env.VERCEL) {
-  app.listen(port, () => {
+  let processor:ReturnType<typeof startEmbeddedProcessor>;
+  const server=app.listen(port, () => {
     console.log(`Filhos do Rei BJJ API em http://localhost:${port}/api`);
+    try{processor=startEmbeddedProcessor();}
+    catch{console.error('Asaas backend desativado por configuracao invalida; API preservada.');}
   });
+  let closing=false;
+  const shutdown=()=>{
+    if(closing)return;closing=true;
+    const deadline=setTimeout(()=>process.exit(1),25000);deadline.unref();
+    const drained=new Promise<void>(resolve=>server.close(()=>resolve()));
+    void Promise.all([drained,processor?.stop()]).then(async()=>{
+      await Promise.all([pool.end(),billingPool?.end()]);clearTimeout(deadline);
+    }).catch(()=>{console.error('Encerramento incompleto; eventos pendentes serao retomados.');process.exitCode=1;});
+  };
+  process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
 }

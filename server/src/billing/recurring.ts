@@ -127,8 +127,8 @@ export class Recurring extends Billing {
    return this.sub(db,id);
   });
  }
- override async processEvents(shouldStop:()=>boolean=()=>false){
-  for(let i=0;i<50;i++){
+ override async processEvents(shouldStop:()=>boolean=()=>false,maxEvents=50){
+  for(let i=0;i<Math.min(50,Math.max(0,maxEvents));i++){
    if(shouldStop())return;
    const token=randomUUID();
    const claimed=(await this.pool.query(`WITH candidate AS (
