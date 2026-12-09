@@ -1,0 +1,32 @@
+services:
+  - type: worker
+    name: filhos-do-rei-asaas-worker
+    runtime: node
+    region: oregon
+    plan: 0.5c-512mb
+    numInstances: 1
+    repo: https://github.com/AmorimRsAluno/FilhosDoReiBjj
+    branch: main
+    autoDeployTrigger: 'off'
+    buildCommand: npm ci --include=dev && npm run build -w server
+    startCommand: node server/dist/billing/worker.js
+    maxShutdownDelaySeconds: 120
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ASAAS_ENV
+        value: production
+      - key: ASAAS_ENABLED
+        value: 'true'
+      - key: ASAAS_ALLOW_PRODUCTION
+        value: 'true'
+      - key: ASAAS_CREATE_ENABLED
+        value: 'false'
+      - key: DATABASE_URL
+        sync: false
+      - key: ASAAS_DATABASE_URL
+        sync: false
+      - key: ASAAS_API_KEY
+        sync: false
+      - key: ASAAS_WEBHOOK_TOKEN
+        sync: false
