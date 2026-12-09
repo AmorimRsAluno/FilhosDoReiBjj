@@ -9,7 +9,10 @@
     "start": "node dist/index.js",
     "db:create-admin": "tsx src/scripts/create-admin.ts",
     "db:migrate": "tsx src/scripts/migrate-db.ts",
-    "db:setup": "tsx src/scripts/setup-db.ts"
+    "db:setup": "tsx src/scripts/setup-db.ts",
+    "asaas:worker": "tsx src/billing/worker.ts",
+    "asaas:worker:production": "node dist/billing/worker.js",
+    "asaas:preflight": "node dist/billing/preflight.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.2",

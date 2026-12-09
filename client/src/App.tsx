@@ -1,3 +1,4 @@
+import AsaasPanel from "./components/AsaasPanel";
 import {
   ArrowRight,
   Award,
@@ -2086,6 +2087,7 @@ function BusinessFinancePanel({ token }: { token: string }) {
   return (
     <div className="space-y-5">
       <PageTitle title="Financeiro geral" subtitle="Receitas, gastos, lucro líquido e lançamentos livres da academia" />
+      <AsaasPanel token={token} />
       <Card>
         <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
           <Field label="Mês de consulta" hint="Escolha o mês para ver histórico, lançamentos e relatórios">

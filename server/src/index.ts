@@ -1,3 +1,5 @@
+import { billingRouter } from "./billing/router.js";
+import { createBillingPool } from "./billing/database.js";
 import bcrypt from "bcryptjs";
 import cors from "cors";
 import { Document, Packer, Paragraph, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
@@ -85,6 +87,9 @@ app.use(
     }
   })
 );
+// Disabled integration keeps existing permissions/status routes on the normal pool.
+const billingPool = createBillingPool();
+app.use("/api/billing", express.json({ limit: "128kb" }), billingRouter(billingPool ?? pool));
 app.use(express.json({ limit: "75mb" }));
 
 const money = (value: unknown) => Number(value ?? 0);
@@ -2857,7 +2862,10 @@ async function getUserPermissions(userId: string, role: string) {
 }
 
 app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error(error);
+  if (error && typeof error === "object" && "code" in error && error.code === "P0001") {
+    return res.status(409).json({ message: "Mensalidade vinculada ao Asaas: utilize a conciliacao; alteracoes manuais bloqueadas." });
+  }
+  console.error("Falha no servidor; detalhes sensiveis omitidos.");
   res.status(500).json({ message: "Erro interno no servidor." });
 });
 

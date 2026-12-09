@@ -1,0 +1,15 @@
+{
+  "name": "FilhosDoReiBJJ-Producao",
+  "url": "https://filhosdoreibjj.onrender.com/api/billing/webhook",
+  "email": "PREENCHER_EMAIL_MONITORADO",
+  "enabled": false,
+  "interrupted": false,
+  "authToken": "PREENCHER_COM_ASAAS_WEBHOOK_TOKEN_DO_SERVIDOR",
+  "sendType": "SEQUENTIALLY",
+  "apiVersion": 3,
+  "events": [
+    "PAYMENT_CREATED", "PAYMENT_UPDATED", "PAYMENT_CONFIRMED", "PAYMENT_RECEIVED",
+    "PAYMENT_OVERDUE", "PAYMENT_DELETED", "PAYMENT_REFUNDED", "PAYMENT_REFUND_IN_PROGRESS",
+    "SUBSCRIPTION_CREATED", "SUBSCRIPTION_UPDATED", "SUBSCRIPTION_INACTIVATED", "SUBSCRIPTION_DELETED"
+  ]
+}

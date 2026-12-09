@@ -7,21 +7,30 @@
     "server"
   ],
   "scripts": {
-    "dev": "concurrently \"npm.cmd run dev -w server\" \"npm.cmd run dev -w client\"",
-    "build": "npm.cmd run build -w client && npm.cmd run build -w server",
-    "build:production": "npm.cmd run build -w client && npm.cmd run build -w server",
-    "db:create-admin": "npm.cmd run db:create-admin -w server",
-    "db:migrate": "npm.cmd run db:migrate -w server",
-    "android:sync": "npm.cmd run build -w client && npx.cmd cap sync android",
-    "android:open": "npx.cmd cap open android",
-    "db:setup": "npm.cmd run db:setup -w server"
+    "dev": "concurrently \"npm run dev -w server\" \"npm run dev -w client\"",
+    "build": "npm run build -w client && npm run build -w server",
+    "build:production": "npm run build -w client && npm run build -w server",
+    "db:create-admin": "npm run db:create-admin -w server",
+    "db:migrate": "npm run db:migrate -w server",
+    "android:sync": "npm run build -w client && npx cap sync android",
+    "android:open": "npx cap open android",
+    "db:setup": "npm run db:setup -w server",
+    "test:billing": "node --import tsx --test test/*.test.ts"
   },
   "overrides": {
     "browserslist": "4.28.9",
-    "qs": "6.16.0"
+    "qs": "6.17.1",
+    "tar": "8.1.6",
+    "unzipper": "0.12.5",
+    "uuid": "11.1.1",
+    "glob": "14.0.9"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.1",
+    "@electric-sql/pglite": "^0.5.16",
     "concurrently": "^9.2.1"
+  },
+  "engines": {
+    "node": ">=22.20.0"
   }
 }
