@@ -1,6 +1,10 @@
+import {FinanceTabs, FinanceDialog, FinancePagination, financeDate} from "./components/FinanceLayout";
 import AsaasPanel from "./components/AsaasPanel";
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  ChevronDown,
   Award,
   BellRing,
   BookOpen,
@@ -1705,8 +1709,14 @@ async function showLessonNotification(title: string, detail?: string) {
   new Notification(title, options);
 }
 
-function FinancePanel({ token, isAdmin = false }: { token: string; isAdmin?: boolean }) {
-  if (isAdmin) return <BusinessFinancePanel token={token} />;
+export function FinancePanel({ token, isAdmin = false }: { token: string; isAdmin?: boolean }) {
+  return isAdmin ? <BusinessFinancePanel token={token} /> : <StudentFinancePanel token={token} />;
+}
+
+function StudentFinancePanel({ token }: { token: string }) {
+  const [filter, setFilter] = useState("all"),
+    [historyPage, setHistoryPage] = useState(0),
+    [advanceOpen, setAdvanceOpen] = useState(false);
 
   const { data, loading, error, reload } = useApi<Payment[]>("/student/finance", token);
   const [advanceMonths, setAdvanceMonths] = useState("1");
@@ -1722,15 +1732,26 @@ function FinancePanel({ token, isAdmin = false }: { token: string; isAdmin?: boo
     .filter((payment) => payment.status === "paid")
     .sort((a, b) => new Date(b.due_date).getTime() - new Date(a.due_date).getTime());
   const sortedPayments = [...openPayments, ...paidPayments];
-  const featuredPayment = openPayments[0] ?? sortedPayments[0] ?? null;
+  const featuredPayment = openPayments[0] ?? null;
+  const filteredPayments = sortedPayments.filter(
+    (p) => filter === "all" || (filter === "paid" ? p.status === "paid" : p.status !== "paid"),
+  );
+  const visibleHistoryPage = Math.min(historyPage, Math.max(0, Math.ceil(filteredPayments.length / 8) - 1));
   const openTotal = openPayments.reduce((sum, payment) => sum + Number(payment.value ?? 0), 0);
   const paidTotal = paidPayments.reduce((sum, payment) => sum + Number(payment.value ?? 0), 0);
   const reviewTotal = payments.filter((payment) => payment.review_status === "pending").length;
-  const paidPercent = payments.length ? Math.round((paidPayments.length / payments.length) * 100) : 0;
 
   async function copyPix(payment: Payment) {
-    await navigator.clipboard?.writeText(payment.pix_code);
-    setFinanceMessage(`PIX de ${payment.reference_month} copiado.`);
+    if (!payment.pix_code) {
+      setFinanceMessage("O PIX ainda não está disponível.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(payment.pix_code);
+      setFinanceMessage("PIX copiado. Abra o aplicativo do banco para pagar.");
+    } catch {
+      setFinanceMessage("Não foi possível copiar. Abra os detalhes e copie o código manualmente.");
+    }
   }
 
   async function createAdvancePayments() {
@@ -1739,12 +1760,12 @@ function FinancePanel({ token, isAdmin = false }: { token: string; isAdmin?: boo
     try {
       const result = await request<{ createdCount: number }>("/student/finance/advance", token, {
         method: "POST",
-        body: JSON.stringify({ months: Number(advanceMonths) })
+        body: JSON.stringify({ months: Number(advanceMonths) }),
       });
       setFinanceMessage(
         result.createdCount > 0
           ? `${result.createdCount} mensalidade(s) adiantada(s) gerada(s).`
-          : "As mensalidades futuras desse período já estavam geradas."
+          : "As mensalidades futuras desse período já estavam geradas.",
       );
       reload();
     } catch (err) {
@@ -1760,7 +1781,7 @@ function FinancePanel({ token, isAdmin = false }: { token: string; isAdmin?: boo
     try {
       await request(`/student/finance/payments/${payment.id}/submit-review`, token, {
         method: "POST",
-        body: JSON.stringify({})
+        body: JSON.stringify({}),
       });
       setFinanceMessage(`Pagamento de ${payment.reference_month} enviado para análise do professor.`);
       reload();
@@ -1771,211 +1792,207 @@ function FinancePanel({ token, isAdmin = false }: { token: string; isAdmin?: boo
     }
   }
 
-  function paymentCardClass(status: Payment["status"]) {
-    if (status === "paid") return "border-emerald-400/30 bg-emerald-400/5";
-    if (status === "overdue") return "border-royal-red/40 bg-royal-red/10";
-    return "border-royal-gold/35 bg-royal-gold/10";
-  }
-
-  async function updatePayment(id: string, status: Payment["status"]) {
-    await request(`/payments/${id}/status`, token, {
-      method: "PATCH",
-      body: JSON.stringify({ status })
-    });
-    reload();
-  }
-
   return (
-    <div className="space-y-5">
-      <PageTitle title="Financeiro" subtitle="Mensalidades, PIX, histórico, adiantamentos e análise de pagamento" />
-      {loading && <Loading title="Carregando financeiro" />}
+    <div className="finance-workspace">
+      <header className="finance-header">
+        <div>
+          <p className="finance-eyebrow">Seu treino, em dia</p>
+          <h1>Minhas mensalidades</h1>
+          <p>Consulte seus pagamentos e acompanhe cada confirmação.</p>
+        </div>
+        <Button variant="ghost" onClick={() => setAdvanceOpen(true)}>
+          <Plus size={16} /> Antecipar mensalidades
+        </Button>
+      </header>
+      {loading && <Loading title="Carregando mensalidades" />}
       {error && <ErrorBox message={error} />}
+      {financeMessage && (
+        <p role="status" className="finance-notice">
+          {financeMessage}
+        </p>
+      )}
       {!loading && !error && (
         <>
-          <div className="grid gap-4 xl:grid-cols-[1.15fr_.85fr]">
-            <Card className="overflow-hidden">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="section-kicker">Mensalidade em destaque</p>
-                  <h3 className="mt-1 text-2xl font-black text-white">
-                    {featuredPayment ? featuredPayment.reference_month : "Sem mensalidade gerada"}
-                  </h3>
-                  <p className="mt-2 text-sm text-royal-muted">
-                    {featuredPayment
-                      ? `Vencimento ${formatDate(featuredPayment.due_date)}`
-                      : "Quando uma mensalidade for gerada, o PIX e o vencimento aparecem aqui."}
-                  </p>
-                </div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  {featuredPayment && featuredPayment.review_status === "pending" && <Badge tone="gold">Em análise</Badge>}
-                  {featuredPayment && featuredPayment.review_status === "rejected" && <Badge tone="red">Revisar pagamento</Badge>}
-                  {featuredPayment && statusBadge(featuredPayment.status)}
-                </div>
+          <div className="finance-student-hero">
+            <section className="finance-next">
+              <div className="finance-panel-heading">
+                <p className="finance-eyebrow">{featuredPayment ? "Próximo pagamento" : "Sua situação"}</p>
+                {featuredPayment ? statusBadge(featuredPayment.status) : <Badge tone="green">Em dia</Badge>}
               </div>
               {featuredPayment ? (
-                <div className="mt-6 grid gap-4 md:grid-cols-[1fr_auto] md:items-end">
-                  <div>
-                    <span className="text-sm text-royal-muted">Valor</span>
-                    <p className="mt-1 text-3xl font-black text-royal-gold">{formatMoney(featuredPayment.value)}</p>
-                    <code className="mt-4 block rounded-lg border border-royal-line bg-black/35 p-3 text-xs text-zinc-300">{featuredPayment.pix_code}</code>
-                  </div>
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <Button variant="ghost" onClick={() => copyPix(featuredPayment)}>
+                <>
+                  <h2>{formatMonthValue(featuredPayment.reference_month)}</h2>
+                  <p className="finance-amount">{formatMoney(featuredPayment.value)}</p>
+                  <p className="finance-muted">Vencimento em {financeDate(featuredPayment.due_date)}</p>
+                  <div className="finance-actions">
+                    <Button disabled={!featuredPayment.pix_code} onClick={() => copyPix(featuredPayment)}>
                       <CreditCard size={16} /> Copiar PIX
                     </Button>
-                    {featuredPayment.status !== "paid" && (
-                      <Button
-                        disabled={submittingPaymentId === featuredPayment.id || featuredPayment.review_status === "pending"}
-                        onClick={() => submitPaymentForReview(featuredPayment)}
-                      >
-                        <CheckCircle2 size={16} />
-                        {featuredPayment.review_status === "pending"
-                          ? "Aguardando análise"
-                          : submittingPaymentId === featuredPayment.id
-                            ? "Enviando..."
-                            : "Enviar pagamento para análise"}
-                      </Button>
-                    )}
+                    <Button
+                      variant="ghost"
+                      disabled={
+                        submittingPaymentId === featuredPayment.id || featuredPayment.review_status === "pending"
+                      }
+                      onClick={() => submitPaymentForReview(featuredPayment)}
+                    >
+                      <CheckCircle2 size={16} />
+                      {submittingPaymentId === featuredPayment.id
+                        ? "Enviando…"
+                        : featuredPayment.review_status === "pending"
+                          ? "Em análise"
+                          : "Já paguei"}
+                    </Button>
                   </div>
-                </div>
+                  <p className="finance-muted mt-3">Após pagar, toque em “Já paguei” para solicitar a conferência.</p>
+                </>
               ) : (
-                <EmptyState>Nenhuma mensalidade encontrada.</EmptyState>
+                <div className="py-5">
+                  <h2>{payments.length ? "Tudo certo por aqui." : "Seu financeiro começa aqui."}</h2>
+                  <p className="finance-muted mt-3">
+                    {payments.length
+                      ? "Você não tem mensalidades em aberto. Bons treinos!"
+                      : "Suas mensalidades aparecerão assim que forem cadastradas."}
+                  </p>
+                </div>
               )}
-            </Card>
-
-            <Card>
-              <p className="section-kicker">Pagamento adiantado</p>
-              <h3 className="mt-1 text-lg font-black text-white">Gerar próximas mensalidades</h3>
-              <p className="mt-2 text-sm leading-6 text-zinc-300">
-                Gere mensalidades futuras para copiar o PIX e antecipar o pagamento quando quiser.
-              </p>
-              <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto]">
-                <Select value={advanceMonths} onChange={(event) => setAdvanceMonths(event.target.value)}>
-                  <option value="1">1 mensalidade</option>
-                  <option value="2">2 mensalidades</option>
-                  <option value="3">3 mensalidades</option>
-                  <option value="6">6 mensalidades</option>
-                </Select>
-                <Button disabled={advanceLoading} onClick={createAdvancePayments}>
-                  <Plus size={16} /> {advanceLoading ? "Gerando..." : "Gerar"}
-                </Button>
-              </div>
-              {financeMessage && <p className="mt-3 text-sm font-semibold text-royal-gold">{financeMessage}</p>}
-            </Card>
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-4">
-            <Card>
-              <span className="text-sm text-royal-muted">Em aberto</span>
-              <p className="mt-2 text-2xl font-black text-white">{formatMoney(openTotal)}</p>
-            </Card>
-            <Card>
-              <span className="text-sm text-royal-muted">Pago no histórico</span>
-              <p className="mt-2 text-2xl font-black text-white">{formatMoney(paidTotal)}</p>
-            </Card>
-            <Card>
-              <span className="text-sm text-royal-muted">Em análise</span>
-              <p className="mt-2 text-2xl font-black text-white">{reviewTotal}</p>
-            </Card>
-            <Card>
-              <span className="text-sm text-royal-muted">Organização</span>
-              <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-                <div className="h-full rounded-full bg-royal-gold" style={{ width: `${paidPercent}%` }} />
-              </div>
-              <p className="mt-2 text-sm text-zinc-300">{paidPercent}% das mensalidades listadas estão pagas</p>
-            </Card>
-          </div>
-
-          <Card>
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            </section>
+            <section className="finance-student-summary" aria-label="Resumo de pagamentos">
+              <p className="finance-eyebrow">Seu histórico, de relance</p>
               <div>
-                <p className="section-kicker">Histórico financeiro</p>
-                <h3 className="text-lg font-black text-white">Mensalidades</h3>
+                <span>Total em aberto</span>
+                <strong>{formatMoney(openTotal)}</strong>
               </div>
-              <Badge>{payments.length} registro(s)</Badge>
+              <div>
+                <span>Total já pago</span>
+                <strong className="finance-positive">{formatMoney(paidTotal)}</strong>
+              </div>
+              <div>
+                <span>Aguardando confirmação</span>
+                <strong>{reviewTotal} pagamentos</strong>
+              </div>
+            </section>
+          </div>
+          <section className="finance-panel">
+            <div className="finance-panel-heading">
+              <div>
+                <p className="finance-eyebrow">Cada etapa registrada</p>
+                <h2>Histórico de mensalidades</h2>
+              </div>
+              <span className="finance-muted">{payments.length} registros</span>
             </div>
-            <div className="grid gap-3">
-              {sortedPayments.length === 0 && <EmptyState>Nenhuma mensalidade gerada até agora.</EmptyState>}
-              {sortedPayments.map((payment) => (
-                <div key={payment.id} className={`rounded-lg border p-4 ${paymentCardClass(payment.status)}`}>
-                  <div className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h4 className="font-bold text-white">{payment.reference_month}</h4>
-                        {statusBadge(payment.status)}
-                        {payment.review_status === "pending" && <Badge tone="gold">Enviado para análise</Badge>}
-                        {payment.review_status === "approved" && <Badge tone="green">Análise aprovada</Badge>}
-                        {payment.review_status === "rejected" && <Badge tone="red">Análise recusada</Badge>}
-                      </div>
-                      <p className="mt-1 text-sm text-royal-muted">
-                        Vencimento {formatDate(payment.due_date)} · {formatMoney(payment.value)}
-                        {payment.paid_at ? ` · pago em ${formatDate(payment.paid_at)}` : ""}
-                        {payment.review_requested_at ? ` · análise enviada em ${formatDateTime(payment.review_requested_at)}` : ""}
-                      </p>
-                      <code className="mt-3 block rounded-lg border border-white/10 bg-black/35 p-3 text-xs text-zinc-300">{payment.pix_code}</code>
+            <FinanceTabs
+              label="Filtrar mensalidades"
+              value={filter}
+              onChange={(v) => {
+                setFilter(v);
+                setHistoryPage(0);
+              }}
+              items={[
+                { id: "all", label: "Todas" },
+                { id: "open", label: "Em aberto", count: openPayments.length },
+                { id: "paid", label: "Pagas", count: paidPayments.length },
+              ]}
+            />
+            <div className="finance-view" key={filter} role="tabpanel" aria-label="Mensalidades filtradas">
+              {!filteredPayments.length && <div className="finance-empty">Nenhuma mensalidade nesta seleção.</div>}
+              {filteredPayments.slice(visibleHistoryPage * 8, visibleHistoryPage * 8 + 8).map((payment) => (
+                <details key={payment.id} className="finance-history-item">
+                  <summary>
+                    <div>
+                      <strong>{formatMonthValue(payment.reference_month)}</strong>
+                      <small>
+                        {payment.status === "paid"
+                          ? "Pago em " + financeDate(payment.paid_at)
+                          : "Vence em " + financeDate(payment.due_date)}
+                      </small>
                     </div>
-                    <div className="flex flex-wrap justify-end gap-2">
-                      <Button variant="ghost" onClick={() => copyPix(payment)}>
-                        <CreditCard size={16} /> Copiar PIX
-                      </Button>
-                      {payment.status !== "paid" && (
+                    <div>
+                      <strong>{formatMoney(payment.value)}</strong>
+                      {statusBadge(payment.status)}
+                      <ChevronDown size={16} />
+                    </div>
+                  </summary>
+                  <div className="finance-history-detail">
+                    {payment.review_status === "pending" && (
+                      <p className="finance-muted">Enviado para análise do professor.</p>
+                    )}
+                    {payment.review_status === "rejected" && (
+                      <p className="finance-notice">Pagamento não confirmado. Confira os dados com a academia.</p>
+                    )}
+                    {payment.pix_code && payment.status !== "paid" && (
+                      <code className="finance-code">{payment.pix_code}</code>
+                    )}
+                    {payment.status !== "paid" && (
+                      <div className="finance-actions">
+                        <Button variant="ghost" disabled={!payment.pix_code} onClick={() => copyPix(payment)}>
+                          <CreditCard size={16} /> Copiar PIX
+                        </Button>
                         <Button
-                          variant={payment.review_status === "pending" ? "ghost" : "primary"}
                           disabled={submittingPaymentId === payment.id || payment.review_status === "pending"}
                           onClick={() => submitPaymentForReview(payment)}
                         >
-                          <CheckCircle2 size={16} />
                           {payment.review_status === "pending"
-                            ? "Aguardando professor"
+                            ? "Em análise"
                             : submittingPaymentId === payment.id
-                              ? "Enviando..."
-                              : "Enviar para análise"}
+                              ? "Enviando…"
+                              : "Já paguei · enviar para análise"}
                         </Button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                   </div>
-                </div>
+                </details>
               ))}
             </div>
-          </Card>
+            <FinancePagination
+              page={visibleHistoryPage}
+              total={filteredPayments.length}
+              pageSize={8}
+              onChange={setHistoryPage}
+            />
+          </section>
         </>
       )}
-      <div className="hidden">
-        {data?.map((payment) => (
-          <Card key={payment.id} className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="font-bold text-white">{payment.reference_month}</h3>
-                {statusBadge(payment.status)}
-              </div>
-              <p className="mt-1 text-sm text-royal-muted">
-                Vencimento {formatDate(payment.due_date)} · {formatMoney(payment.value)}
-              </p>
-              <code className="mt-3 block rounded-lg border border-royal-line bg-black/35 p-3 text-xs text-zinc-300">{payment.pix_code}</code>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="ghost" onClick={() => navigator.clipboard?.writeText(payment.pix_code)}>
-                Copiar PIX
-              </Button>
-              {isAdmin && (
-                <>
-                  <Button onClick={() => updatePayment(payment.id, "paid")}>
-                    <Save size={16} /> Pago
-                  </Button>
-                  <Button variant="danger" onClick={() => updatePayment(payment.id, "overdue")}>
-                    Atrasado
-                  </Button>
-                </>
-              )}
-            </div>
-          </Card>
-        ))}
-      </div>
+      {advanceOpen && (
+        <FinanceDialog title="Antecipar mensalidades" onClose={() => setAdvanceOpen(false)} busy={advanceLoading}>
+          <p className="finance-muted mb-5">
+            Escolha quantas mensalidades futuras deseja gerar. O PIX de cada uma ficará disponível no histórico.
+          </p>
+          <Field label="Quantidade">
+            <Select value={advanceMonths} onChange={(e) => setAdvanceMonths(e.target.value)}>
+              {[1, 2, 3, 6].map((n) => (
+                <option value={n} key={n}>
+                  {n} {n === 1 ? "mensalidade" : "mensalidades"}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <div className="finance-actions mt-6">
+            <Button disabled={advanceLoading} onClick={createAdvancePayments}>
+              {advanceLoading ? "Gerando…" : "Gerar mensalidades"}
+            </Button>
+            <Button variant="ghost" disabled={advanceLoading} onClick={() => setAdvanceOpen(false)}>
+              Voltar
+            </Button>
+          </div>
+          {financeMessage && (
+            <p role="status" className="finance-notice">
+              {financeMessage}
+            </p>
+          )}
+        </FinanceDialog>
+      )}
     </div>
   );
 }
 
-function BusinessFinancePanel({ token }: { token: string }) {
+export function BusinessFinancePanel({ token }: { token: string }) {
+  const [view, setView] = useState("overview"),
+    [entryOpen, setEntryOpen] = useState(false);
+  const [entryQuery, setEntryQuery] = useState(""),
+    [entryFilter, setEntryFilter] = useState("all"),
+    [entryPage, setEntryPage] = useState(0);
+  const [entryError, setEntryError] = useState("");
+  const [entryBusy, setEntryBusy] = useState(false);
   const [period, setPeriod] = useState(currentMonthValue());
   const periodLabel = formatMonthValue(period);
   const summary = useApi<FinanceSummary>(`/finance/summary?month=${period}`, token);
@@ -1989,7 +2006,7 @@ function BusinessFinancePanel({ token }: { token: string }) {
     entryDate: new Date().toISOString().slice(0, 10),
     status: "paid",
     paymentMethod: "PIX",
-    notes: ""
+    notes: "",
   });
   const [reportMessage, setReportMessage] = useState("");
   const [reviewingPaymentId, setReviewingPaymentId] = useState("");
@@ -1997,28 +2014,54 @@ function BusinessFinancePanel({ token }: { token: string }) {
 
   async function createEntry(event: React.FormEvent) {
     event.preventDefault();
-    await request("/finance/entries", token, {
-      method: "POST",
-      body: JSON.stringify({ ...form, amount: Number(form.amount) })
-    });
-    setForm({ ...form, description: "", amount: "", notes: "" });
-    summary.reload();
-    entries.reload();
+    if (entryBusy) return;
+    setEntryBusy(true);
+    setEntryError("");
+    try {
+      await request("/finance/entries", token, {
+        method: "POST",
+        body: JSON.stringify({ ...form, amount: Number(form.amount) }),
+      });
+      setForm({ ...form, description: "", amount: "", notes: "" });
+      summary.reload();
+      entries.reload();
+      setEntryOpen(false);
+      setEntryPage(0);
+      setView("entries");
+    } catch (err) {
+      setEntryError(err instanceof Error ? err.message : "Não foi possível salvar.");
+    } finally {
+      setEntryBusy(false);
+    }
   }
-
   async function updateEntryStatus(id: string, status: "paid" | "pending") {
-    await request(`/finance/entries/${id}/status`, token, {
-      method: "PATCH",
-      body: JSON.stringify({ status })
-    });
-    summary.reload();
-    entries.reload();
+    if (entryBusy) return;
+    setEntryBusy(true);
+    setEntryError("");
+    try {
+      await request("/finance/entries/" + id + "/status", token, { method: "PATCH", body: JSON.stringify({ status }) });
+      summary.reload();
+      entries.reload();
+    } catch (err) {
+      setEntryError(err instanceof Error ? err.message : "Não foi possível atualizar.");
+    } finally {
+      setEntryBusy(false);
+    }
   }
-
   async function removeEntry(id: string) {
-    await request(`/finance/entries/${id}`, token, { method: "DELETE" });
-    summary.reload();
-    entries.reload();
+    if (entryBusy || !window.confirm("Remover este lançamento do financeiro?")) return;
+    setEntryBusy(true);
+    setEntryError("");
+    try {
+      await request("/finance/entries/" + id, token, { method: "DELETE" });
+      summary.reload();
+      entries.reload();
+      setEntryPage(0);
+    } catch (err) {
+      setEntryError(err instanceof Error ? err.message : "Não foi possível remover.");
+    } finally {
+      setEntryBusy(false);
+    }
   }
 
   async function reviewStudentPayment(review: PaymentReview, status: "approved" | "rejected") {
@@ -2033,9 +2076,11 @@ function BusinessFinancePanel({ token }: { token: string }) {
     try {
       await request(`/finance/payment-reviews/${review.id}`, token, {
         method: "PATCH",
-        body: JSON.stringify({ status })
+        body: JSON.stringify({ status }),
       });
-      setPaymentReviewMessage(status === "approved" ? "Pagamento confirmado e lançado no financeiro." : "Pagamento recusado.");
+      setPaymentReviewMessage(
+        status === "approved" ? "Pagamento confirmado e lançado no financeiro." : "Pagamento recusado.",
+      );
       paymentReviews.reload();
       summary.reload();
       entries.reload();
@@ -2049,7 +2094,7 @@ function BusinessFinancePanel({ token }: { token: string }) {
   async function downloadReport(format: "xlsx" | "pdf" | "docx") {
     setReportMessage("");
     const response = await fetch(`${API_URL}/finance/report/${format}?month=${period}`, {
-      headers: { Authorization: `Bearer ${token}` }
+      headers: { Authorization: `Bearer ${token}` },
     });
 
     if (!response.ok) {
@@ -2078,161 +2123,460 @@ function BusinessFinancePanel({ token }: { token: string }) {
       `Gastos do período: ${formatMoney(summary.data.expenses)}`,
       `Lucro líquido: ${formatMoney(summary.data.profit)}`,
       `Mensalidades a receber: ${formatMoney(summary.data.receivable)}`,
-      `Lançamentos cadastrados: ${entries.data?.length ?? 0}`
+      `Lançamentos cadastrados: ${entries.data?.length ?? 0}`,
     ].join("\n");
 
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
   }
 
+  const filteredEntries = (entries.data ?? []).filter(
+    (e) =>
+      (entryFilter === "all" || e.type === entryFilter) &&
+      (e.description + " " + e.category).toLocaleLowerCase("pt-BR").includes(entryQuery.toLocaleLowerCase("pt-BR")),
+  );
+  const visibleEntryPage = Math.min(entryPage, Math.max(0, Math.ceil(filteredEntries.length / 8) - 1));
+  const m = summary.data;
   return (
-    <div className="space-y-5">
-      <PageTitle title="Financeiro geral" subtitle="Receitas, gastos, lucro líquido e lançamentos livres da academia" />
-      <AsaasPanel token={token} />
-      <Card>
-        <div className="grid gap-3 lg:grid-cols-[1fr_auto_auto_auto] lg:items-end">
-          <Field label="Mês de consulta" hint="Escolha o mês para ver histórico, lançamentos e relatórios">
-            <Input type="month" value={period} onChange={(event) => setPeriod(event.target.value || currentMonthValue())} />
-          </Field>
-          <Button type="button" variant="ghost" onClick={() => setPeriod(shiftMonthValue(period, -1))}>
-            Mês anterior
+    <div className="finance-workspace">
+      <header className="finance-header">
+        <div>
+          <p className="finance-eyebrow">Gestão da academia</p>
+          <h1>Financeiro</h1>
+          <p>Clareza nas contas. Mais tempo no tatame.</p>
+        </div>
+        <div className="finance-header-actions">
+          {!["payments", "reviews"].includes(view) && (
+            <div className="finance-period">
+              <button
+                className="finance-icon-button"
+                aria-label="Mês anterior"
+                onClick={() => {
+                  setPeriod(shiftMonthValue(period, -1));
+                  setEntryPage(0);
+                }}
+              >
+                <ChevronLeft size={18} />
+              </button>
+              <input
+                aria-label="Mês de consulta"
+                type="month"
+                value={period}
+                onChange={(e) => {
+                  setPeriod(e.target.value || currentMonthValue());
+                  setEntryPage(0);
+                }}
+              />
+              <button
+                className="finance-icon-button"
+                aria-label="Próximo mês"
+                onClick={() => {
+                  setPeriod(shiftMonthValue(period, 1));
+                  setEntryPage(0);
+                }}
+              >
+                <ChevronRight size={18} />
+              </button>
+            </div>
+          )}
+          <Button
+            onClick={() => {
+              setEntryError("");
+              setEntryOpen(true);
+            }}
+          >
+            <Plus size={16} /> Novo lançamento
           </Button>
-          <Button type="button" variant="ghost" onClick={() => setPeriod(currentMonthValue())}>
-            Mês atual
-          </Button>
-          <Badge tone="gold">{periodLabel}</Badge>
         </div>
-      </Card>
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-lg font-bold text-white">Relatórios</h3>
-            <p className="mt-1 text-sm text-royal-muted">Exporte o financeiro de {periodLabel} ou envie um resumo direto para o WhatsApp.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="ghost" onClick={() => downloadReport("xlsx")}>
-              <FileSpreadsheet size={16} /> Excel
-            </Button>
-            <Button variant="ghost" onClick={() => downloadReport("pdf")}>
-              <FileText size={16} /> PDF
-            </Button>
-            <Button variant="ghost" onClick={() => downloadReport("docx")}>
-              <FileText size={16} /> Word
-            </Button>
-            <Button onClick={sendWhatsAppReport} disabled={!summary.data}>
-              <MessageCircle size={16} /> WhatsApp
-            </Button>
-          </div>
-        </div>
-        {reportMessage && <p className="mt-3 text-sm text-royal-gold">{reportMessage}</p>}
-      </Card>
-      {summary.data && (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <StatCard icon={<CreditCard />} label="Receitas do período" value={formatMoney(summary.data.income)} />
-          <StatCard icon={<CreditCard />} label="Gastos do período" value={formatMoney(summary.data.expenses)} danger />
-          <StatCard icon={<Trophy />} label="Lucro líquido" value={formatMoney(summary.data.profit)} danger={summary.data.profit < 0} />
-          <StatCard icon={<Shield />} label="Mensalidades a receber" value={formatMoney(summary.data.receivable)} />
-        </div>
-      )}
-
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="section-kicker">Confirmar pagamentos</p>
-            <h3 className="text-lg font-bold text-white">Pagamentos enviados pelos alunos</h3>
-            <p className="mt-1 text-sm text-royal-muted">
-              Ao confirmar, a mensalidade fica paga e a receita entra no financeiro de forma automática.
-            </p>
-          </div>
-          <Badge tone="gold">{paymentReviews.data?.length ?? 0} pendente(s)</Badge>
-        </div>
-        {paymentReviewMessage && <p className="mt-3 text-sm font-semibold text-royal-gold">{paymentReviewMessage}</p>}
-        {paymentReviews.loading && <p className="mt-4 text-sm text-royal-muted">Carregando pagamentos para análise...</p>}
-        {paymentReviews.error && <ErrorBox message={paymentReviews.error} />}
-        {!paymentReviews.loading && paymentReviews.data?.length === 0 && (
-          <EmptyState>Nenhum pagamento aguardando confirmação.</EmptyState>
+      </header>
+      <FinanceTabs
+        label="Navegação financeira"
+        value={view}
+        onChange={setView}
+        items={[
+          { id: "overview", label: "Visão geral" },
+          { id: "payments", label: "Mensalidades · PIX" },
+          { id: "entries", label: "Lançamentos" },
+          { id: "reviews", label: "Conferência", count: paymentReviews.data?.length ?? 0 },
+          { id: "reports", label: "Relatórios" },
+        ]}
+      />
+      <div className="finance-view" key={view} role="tabpanel" aria-label="Conteúdo financeiro">
+        {view === "overview" && (
+          <>
+            {summary.loading && <Loading title="Carregando resumo" />}
+            {summary.error && <ErrorBox message={summary.error} />}
+            {m && (
+              <>
+                <div className="finance-metrics">
+                  {[
+                    { label: "Receitas", value: m.income, note: "Recebido no período" },
+                    { label: "Despesas", value: m.expenses, note: "Saídas do período" },
+                    { label: "Resultado líquido", value: m.profit, note: "Receitas menos despesas" },
+                    { label: "A receber", value: m.receivable, note: "Mensalidades em aberto" },
+                  ].map((v, i) => (
+                    <div key={v.label} className={"finance-metric " + (i === 2 ? "is-accent" : "")}>
+                      <span>{v.label}</span>
+                      <strong>{formatMoney(v.value)}</strong>
+                      <small>{v.note}</small>
+                    </div>
+                  ))}
+                </div>
+                <div className="finance-overview-grid">
+                  <section className="finance-panel">
+                    <div className="finance-panel-heading">
+                      <div>
+                        <p className="finance-eyebrow">Movimentação do mês</p>
+                        <h2>Entradas e saídas</h2>
+                      </div>
+                      <span className="finance-muted">{periodLabel}</span>
+                    </div>
+                    <div className="finance-balance">
+                      <p className="finance-muted">Resultado do período</p>
+                      <strong className={m.profit < 0 ? "finance-negative" : "finance-positive"}>
+                        {formatMoney(m.profit)}
+                      </strong>
+                    </div>
+                    <div className="finance-bars">
+                      {[
+                        { label: "Receitas", value: m.income, expense: false },
+                        { label: "Despesas", value: m.expenses, expense: true },
+                      ].map((v) => (
+                        <div key={v.label}>
+                          <div className="finance-bar-label">
+                            <span>{v.label}</span>
+                            <span>{formatMoney(v.value)}</span>
+                          </div>
+                          <div className={"finance-bar-track " + (v.expense ? "expense" : "")} aria-hidden="true">
+                            <div
+                              style={{
+                                width:
+                                  Math.min(100, (Math.max(0, v.value) / Math.max(m.income, m.expenses, 1)) * 100) + "%",
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="finance-muted mt-5">
+                      {formatMoney(m.membershipIncome)} em mensalidades · {formatMoney(m.extraIncome)} em outras
+                      receitas.
+                    </p>
+                  </section>
+                  <section className="finance-panel">
+                    <p className="finance-eyebrow">Próximos passos</p>
+                    <h2 className="mt-1 mb-2">Rotina financeira</h2>
+                    {[
+                      {
+                        id: "reviews",
+                        title: "Conferir pagamentos",
+                        note: (paymentReviews.data?.length ?? 0) + " aguardando sua confirmação",
+                      },
+                      { id: "payments", title: "Acompanhar mensalidades", note: "Alunos, vencimentos e PIX" },
+                      { id: "reports", title: "Fechar o mês", note: "Exportar ou compartilhar o resumo" },
+                    ].map((v) => (
+                      <button className="finance-shortcut" key={v.id} onClick={() => setView(v.id)}>
+                        <div>
+                          <strong>{v.title}</strong>
+                          <small>{v.note}</small>
+                        </div>
+                        <ArrowRight size={18} />
+                      </button>
+                    ))}
+                  </section>
+                </div>
+              </>
+            )}
+          </>
         )}
-        <div className="mt-4 grid gap-3">
-          {paymentReviews.data?.map((review) => (
-            <div key={review.id} className="grid gap-3 rounded-lg border border-royal-line bg-black/25 p-3 lg:grid-cols-[1fr_auto] lg:items-center">
-              <div className="flex items-start gap-3">
-                <Avatar src={review.photo_url} name={review.full_name} />
+        {view === "payments" && <AsaasPanel token={token} />}
+        {view === "reviews" && (
+          <>
+            {" "}
+            <section className="finance-panel">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="font-bold text-white">{review.full_name}</h4>
-                    <Badge tone="gold">Aguardando confirmação</Badge>
-                    <Badge>{review.belt}</Badge>
-                  </div>
+                  <p className="section-kicker">Confirmar pagamentos</p>
+                  <h3 className="text-lg font-bold text-white">Pagamentos enviados pelos alunos</h3>
                   <p className="mt-1 text-sm text-royal-muted">
-                    {review.reference_month} · vencimento {formatDate(review.due_date)} · enviado em {formatDateTime(review.requested_at)}
+                    Ao confirmar, a mensalidade fica paga e a receita entra no financeiro de forma automática.
                   </p>
-                  <p className="mt-2 text-lg font-black text-royal-gold">{formatMoney(review.value)}</p>
-                  {review.note && <p className="mt-1 text-sm text-zinc-300">Obs: {review.note}</p>}
+                </div>
+                <Badge tone="gold">{paymentReviews.data?.length ?? 0} pendente(s)</Badge>
+              </div>
+              {paymentReviewMessage && (
+                <p className="mt-3 text-sm font-semibold text-royal-gold">{paymentReviewMessage}</p>
+              )}
+              {paymentReviews.loading && (
+                <p className="mt-4 text-sm text-royal-muted">Carregando pagamentos para análise...</p>
+              )}
+              {paymentReviews.error && <ErrorBox message={paymentReviews.error} />}
+              {!paymentReviews.loading && paymentReviews.data?.length === 0 && (
+                <EmptyState>Nenhum pagamento aguardando confirmação.</EmptyState>
+              )}
+              <div className="mt-4 grid gap-3">
+                {paymentReviews.data?.map((review) => (
+                  <div
+                    key={review.id}
+                    className="grid gap-3 rounded-lg border border-royal-line bg-black/25 p-3 lg:grid-cols-[1fr_auto] lg:items-center"
+                  >
+                    <div className="flex items-start gap-3">
+                      <Avatar src={review.photo_url} name={review.full_name} />
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-bold text-white">{review.full_name}</h4>
+                          <Badge tone="gold">Aguardando confirmação</Badge>
+                          <Badge>{review.belt}</Badge>
+                        </div>
+                        <p className="mt-1 text-sm text-royal-muted">
+                          {review.reference_month} · vencimento {financeDate(review.due_date)} · enviado em{" "}
+                          {formatDateTime(review.requested_at)}
+                        </p>
+                        <p className="mt-2 text-lg font-black text-royal-gold">{formatMoney(review.value)}</p>
+                        {review.note && <p className="mt-1 text-sm text-zinc-300">Obs: {review.note}</p>}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      <Button
+                        disabled={reviewingPaymentId === review.id}
+                        onClick={() => reviewStudentPayment(review, "approved")}
+                      >
+                        <CheckCircle2 size={16} /> Confirmar
+                      </Button>
+                      <Button
+                        variant="danger"
+                        disabled={reviewingPaymentId === review.id}
+                        onClick={() => reviewStudentPayment(review, "rejected")}
+                      >
+                        <Trash2 size={16} /> Recusar
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+        {view === "reports" && (
+          <>
+            {" "}
+            <section className="finance-panel">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold text-white">Relatórios</h3>
+                  <p className="mt-1 text-sm text-royal-muted">
+                    Exporte o financeiro de {periodLabel} ou envie um resumo direto para o WhatsApp.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      downloadReport("xlsx").catch(() =>
+                        setReportMessage("Falha ao baixar relatório. Tente novamente."),
+                      )
+                    }
+                  >
+                    <FileSpreadsheet size={16} /> Excel
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      downloadReport("pdf").catch(() => setReportMessage("Falha ao baixar relatório. Tente novamente."))
+                    }
+                  >
+                    <FileText size={16} /> PDF
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      downloadReport("docx").catch(() =>
+                        setReportMessage("Falha ao baixar relatório. Tente novamente."),
+                      )
+                    }
+                  >
+                    <FileText size={16} /> Word
+                  </Button>
+                  <Button onClick={sendWhatsAppReport} disabled={!summary.data}>
+                    <MessageCircle size={16} /> WhatsApp
+                  </Button>
                 </div>
               </div>
-              <div className="flex flex-wrap justify-end gap-2">
-                <Button disabled={reviewingPaymentId === review.id} onClick={() => reviewStudentPayment(review, "approved")}>
-                  <CheckCircle2 size={16} /> Confirmar
-                </Button>
-                <Button variant="danger" disabled={reviewingPaymentId === review.id} onClick={() => reviewStudentPayment(review, "rejected")}>
-                  <Trash2 size={16} /> Recusar
-                </Button>
+              {reportMessage && <p className="mt-3 text-sm text-royal-gold">{reportMessage}</p>}
+            </section>
+          </>
+        )}
+        {view === "entries" && (
+          <section className="finance-panel">
+            <div className="finance-panel-heading">
+              <div>
+                <p className="finance-eyebrow">Livro de movimentações</p>
+                <h2>Lançamentos</h2>
               </div>
+              <span className="finance-muted">{periodLabel}</span>
             </div>
-          ))}
-        </div>
-      </Card>
-
-      <Card>
-        <h3 className="mb-4 text-lg font-bold text-white">Novo lançamento</h3>
-        <form className="grid gap-3 lg:grid-cols-8" onSubmit={createEntry}>
-          <Select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
-            <option value="expense">Despesa</option>
-            <option value="income">Receita</option>
-          </Select>
-          <Input placeholder="Categoria" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} required />
-          <Input className="lg:col-span-2" placeholder="Descrição" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} required />
-          <Input type="number" step="0.01" placeholder="Valor" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required />
-          <Input type="date" value={form.entryDate} onChange={(e) => setForm({ ...form, entryDate: e.target.value })} required />
-          <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
-            <option value="paid">Pago/recebido</option>
-            <option value="pending">Pendente</option>
-          </Select>
-          <Button>
-            <Plus size={16} /> Lançar
-          </Button>
-        </form>
-      </Card>
-
-      {entries.loading && <Loading title="Carregando lançamentos" />}
-      {entries.error && <ErrorBox message={entries.error} />}
-      {!entries.loading && entries.data?.length === 0 && <EmptyState>Nenhum lançamento encontrado em {periodLabel}.</EmptyState>}
-      <div className="grid gap-3">
-        {entries.data?.map((entry) => (
-          <Card key={entry.id} className="grid gap-4 lg:grid-cols-[1fr_auto] lg:items-center">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone={entry.type === "income" ? "green" : "red"}>{entry.type === "income" ? "Receita" : "Despesa"}</Badge>
-                <Badge tone={entry.status === "paid" ? "green" : "gold"}>{entry.status === "paid" ? "Pago" : "Pendente"}</Badge>
-                <h3 className="font-bold text-white">{entry.description}</h3>
-              </div>
-              <p className="mt-1 text-sm text-royal-muted">
-                {entry.category} · {formatDate(entry.entry_date)} · {entry.payment_method || "Sem método"}
+            <div className="finance-toolbar">
+              <label className="finance-search">
+                <Search size={16} />
+                <Input
+                  aria-label="Buscar lançamento"
+                  placeholder="Buscar descrição ou categoria…"
+                  value={entryQuery}
+                  onChange={(e) => {
+                    setEntryQuery(e.target.value);
+                    setEntryPage(0);
+                  }}
+                />
+              </label>
+              <Select
+                aria-label="Filtrar tipo"
+                value={entryFilter}
+                onChange={(e) => {
+                  setEntryFilter(e.target.value);
+                  setEntryPage(0);
+                }}
+              >
+                <option value="all">Todas as movimentações</option>
+                <option value="income">Receitas</option>
+                <option value="expense">Despesas</option>
+              </Select>
+            </div>{" "}
+            {entryError && (
+              <p role="alert" className="finance-notice">
+                {entryError}
               </p>
+            )}
+            {entries.loading && <Loading title="Carregando lançamentos" />}
+            {entries.error && <ErrorBox message={entries.error} />}
+            {!entries.loading && filteredEntries.length === 0 && (
+              <EmptyState>Nenhum lançamento encontrado em {periodLabel}.</EmptyState>
+            )}
+            <div className="grid gap-3">
+              {filteredEntries.slice(visibleEntryPage * 8, visibleEntryPage * 8 + 8).map((entry) => (
+                <Card key={entry.id} className="finance-ledger-row">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={entry.type === "income" ? "green" : "red"}>
+                        {entry.type === "income" ? "Receita" : "Despesa"}
+                      </Badge>
+                      <Badge tone={entry.status === "paid" ? "green" : "gold"}>
+                        {entry.status === "paid" ? "Pago" : "Pendente"}
+                      </Badge>
+                      <h3 className="font-bold text-white">{entry.description}</h3>
+                    </div>
+                    <p className="mt-1 text-sm text-royal-muted">
+                      {entry.category} · {financeDate(entry.entry_date)} · {entry.payment_method || "Sem método"}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p
+                      className={`mr-2 text-lg font-black ${entry.type === "income" ? "text-emerald-300" : "text-royal-red"}`}
+                    >
+                      {entry.type === "income" ? "+" : "-"} {formatMoney(entry.amount)}
+                    </p>
+                    <Button
+                      variant="ghost"
+                      disabled={entryBusy}
+                      onClick={() => updateEntryStatus(entry.id, entry.status === "paid" ? "pending" : "paid")}
+                    >
+                      {entry.status === "paid" ? "Marcar pendente" : "Marcar pago"}
+                    </Button>
+                    <Button variant="danger" disabled={entryBusy} onClick={() => removeEntry(entry.id)}>
+                      Remover
+                    </Button>
+                  </div>
+                </Card>
+              ))}
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className={`mr-2 text-lg font-black ${entry.type === "income" ? "text-emerald-300" : "text-royal-red"}`}>
-                {entry.type === "income" ? "+" : "-"} {formatMoney(entry.amount)}
-              </p>
-              <Button variant="ghost" onClick={() => updateEntryStatus(entry.id, entry.status === "paid" ? "pending" : "paid")}>
-                {entry.status === "paid" ? "Marcar pendente" : "Marcar pago"}
-              </Button>
-              <Button variant="danger" onClick={() => removeEntry(entry.id)}>
-                Remover
-              </Button>
-            </div>
-          </Card>
-        ))}
+            <FinancePagination
+              page={visibleEntryPage}
+              pageSize={8}
+              total={filteredEntries.length}
+              onChange={setEntryPage}
+            />
+          </section>
+        )}
       </div>
+      {entryOpen && (
+        <>
+          {" "}
+          <FinanceDialog title="Novo lançamento" onClose={() => setEntryOpen(false)} busy={entryBusy}>
+            <form className="finance-entry-form" onSubmit={createEntry}>
+              <Field label="Tipo">
+                <Select value={form.type} onChange={(e) => setForm({ ...form, type: e.target.value })}>
+                  <option value="expense">Despesa</option>
+                  <option value="income">Receita</option>
+                </Select>
+              </Field>
+              <Field label="Categoria">
+                <Input
+                  value={form.category}
+                  onChange={(e) => setForm({ ...form, category: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Descrição" className="wide">
+                <Input
+                  autoFocus
+                  placeholder="Ex.: manutenção do tatame"
+                  value={form.description}
+                  onChange={(e) => setForm({ ...form, description: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Valor (R$)">
+                <Input
+                  type="number"
+                  min="0.01"
+                  step="0.01"
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Data">
+                <Input
+                  type="date"
+                  value={form.entryDate}
+                  onChange={(e) => setForm({ ...form, entryDate: e.target.value })}
+                  required
+                />
+              </Field>
+              <Field label="Situação">
+                <Select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })}>
+                  <option value="paid">Pago / recebido</option>
+                  <option value="pending">Pendente</option>
+                </Select>
+              </Field>
+              <Field label="Forma de pagamento">
+                <Select
+                  value={form.paymentMethod}
+                  onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })}
+                >
+                  {["PIX", "Dinheiro", "Cartão", "Transferência", "Outro"].map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Observação (opcional)" className="wide">
+                <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              </Field>
+              {entryError && (
+                <p role="alert" className="finance-notice wide">
+                  {entryError}
+                </p>
+              )}
+              <div className="finance-actions wide">
+                <Button type="submit" disabled={entryBusy}>
+                  {entryBusy ? "Salvando…" : "Salvar lançamento"}
+                </Button>
+                <Button type="button" variant="ghost" disabled={entryBusy} onClick={() => setEntryOpen(false)}>
+                  Cancelar
+                </Button>
+              </div>
+            </form>
+          </FinanceDialog>
+        </>
+      )}
     </div>
   );
 }
