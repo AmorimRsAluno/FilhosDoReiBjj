@@ -1,6 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import "../styles.css";
+import "../components/login.css";
+import "../components/home.css";
 import {
   BusinessFinancePanel,
   FinancePanel,

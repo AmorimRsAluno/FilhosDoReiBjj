@@ -1,6 +1,4 @@
-import "./components/login.css";
 import { formatMonthValue } from "./utils/financeMonth";
-import "./components/home.css";
 import {FinanceTabs, FinanceDialog, FinancePagination, financeDate} from "./components/FinanceLayout";
 import AsaasPanel from "./components/AsaasPanel";
 import {
