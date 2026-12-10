@@ -1,10 +1,16 @@
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import "../styles.css";
-import { BusinessFinancePanel, FinancePanel } from "../App";
+import {
+  BusinessFinancePanel,
+  FinancePanel,
+  StudentDashboardView,
+  Login,
+} from "../App";
 
 // Only Vite's development entry loads this file. No actual API request is forwarded.
-if (!import.meta.env.DEV) throw Error("Prévia disponível apenas no desenvolvimento.");
+if (!import.meta.env.DEV)
+  throw Error("Prévia disponível apenas no desenvolvimento.");
 const month = new Date().toISOString().slice(0, 7),
   due = month + "-10";
 const students = [
@@ -70,7 +76,13 @@ const studentPayments = Array.from({ length: 10 }, (_, i) => {
   const m = d.toISOString().slice(0, 7);
   return {
     id: "month-" + i,
-    reference_month: m,
+    reference_month:
+      i % 2
+        ? m
+        : new Intl.DateTimeFormat("pt-BR", {
+            month: "long",
+            year: "numeric",
+          }).format(d),
     due_date: m + "-10",
     paid_at: i ? m + "-08" : null,
     value: "120.00",
@@ -81,16 +93,26 @@ const studentPayments = Array.from({ length: 10 }, (_, i) => {
 });
 window.fetch = async (input, options) => {
   const url = new URL(
-    typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    typeof input === "string"
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input.url,
     location.origin,
   );
   const path = url.pathname.replace(/^\/api/, "");
   const method = options?.method || "GET";
   const json = (value: unknown, status = 200) =>
-    new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
+    new Response(JSON.stringify(value), {
+      status,
+      headers: { "Content-Type": "application/json" },
+    });
   if (method !== "GET")
     return json(
-      { message: "Prévia visual: nenhuma alteração foi enviada. Esta ação ficará disponível com os dados do sistema." },
+      {
+        message:
+          "Prévia visual: nenhuma alteração foi enviada. Esta ação ficará disponível com os dados do sistema.",
+      },
       409,
     );
   if (path === "/finance/summary") return json(summary);
@@ -109,31 +131,89 @@ window.fetch = async (input, options) => {
         status: "pending",
       },
     ]);
+  if (path === "/student/dashboard")
+    return json({
+      student: {
+        full_name: "Gabriel Monteiro",
+        belt: "Azul",
+        stripe_count: 2,
+        classes_until_next_stripe: 12,
+        level: 8,
+        xp: 1250,
+        goals:
+          "Aprimorar a passagem de guarda e manter a frequência nos treinos.",
+      },
+      checkin: null,
+      nextClass: {
+        id: "demo-class",
+        title: "Fundamentos e posições",
+        class_date: due + "T19:00:00",
+        checkin_open: false,
+        focus: "Passagem de guarda e controle lateral.",
+      },
+      techniqueSummary: [{ total: 12 }],
+      monthlyAttendance: 8,
+      rankingPosition: 4,
+      payment: { status: "paid" },
+    });
   if (path === "/student/finance") return json(studentPayments);
-  if (path === "/billing/status") return json({ enabled: true, environment: "sandbox", canCreate: false });
+  if (path === "/billing/status")
+    return json({ enabled: true, environment: "sandbox", canCreate: false });
   if (path === "/billing/payments") return json(payments);
   if (path === "/billing/subscriptions") return json([]);
   return json({ message: "Recurso indisponível na prévia local." }, 404);
 };
 function Preview() {
   const [role, setRole] = useState("admin");
+  if (role === "login")
+    return (
+      <>
+        <button className="preview-back" onClick={() => setRole("admin")}>
+          Voltar à prévia
+        </button>
+        <Login onLogin={() => {}} />
+      </>
+    );
   return (
-    <main style={{ maxWidth: 1340, margin: "0 auto", padding: "24px 16px 64px" }}>
+    <main
+      style={{ maxWidth: 1340, margin: "0 auto", padding: "24px 16px 64px" }}
+    >
       <div className="finance-preview-bar">
         <div>
           <strong>Filhos do Rei BJJ</strong>
-          <span>Prévia de design · dados fictícios · sem conexão com produção</span>
+          <span>
+            Prévia de design · dados fictícios · sem conexão com produção
+          </span>
         </div>
         <div>
-          <button aria-pressed={role === "admin"} onClick={() => setRole("admin")}>
+          <button onClick={() => setRole("login")}>Login</button>
+          <button
+            aria-pressed={role === "admin"}
+            onClick={() => setRole("admin")}
+          >
             Professor / administrador
           </button>
-          <button aria-pressed={role === "student"} onClick={() => setRole("student")}>
+          <button
+            aria-pressed={role === "home"}
+            onClick={() => setRole("home")}
+          >
+            Início do aluno
+          </button>
+          <button
+            aria-pressed={role === "student"}
+            onClick={() => setRole("student")}
+          >
             Aluno
           </button>
         </div>
       </div>
-      {role === "admin" ? <BusinessFinancePanel token="preview-only" /> : <FinancePanel token="preview-only" />}
+      {role === "home" ? (
+        <StudentDashboardView token="preview-only" />
+      ) : role === "admin" ? (
+        <BusinessFinancePanel token="preview-only" />
+      ) : (
+        <FinancePanel token="preview-only" />
+      )}
     </main>
   );
 }

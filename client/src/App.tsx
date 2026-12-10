@@ -1,3 +1,6 @@
+import "./components/login.css";
+import { formatMonthValue } from "./utils/financeMonth";
+import "./components/home.css";
 import {FinanceTabs, FinanceDialog, FinancePagination, financeDate} from "./components/FinanceLayout";
 import AsaasPanel from "./components/AsaasPanel";
 import {
@@ -174,7 +177,7 @@ export default function App() {
   );
 }
 
-function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => void }) {
+export function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => void }) {
   const [mode, setMode] = useState<"login" | "register" | "reset">("login");
   const [email, setEmail] = useState(() => localStorage.getItem(rememberedLoginKey) ?? "");
   const [password, setPassword] = useState("");
@@ -189,10 +192,8 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
   const [loading, setLoading] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installed, setInstalled] = useState(() => window.matchMedia?.("(display-mode: standalone)").matches ?? false);
-  const [quoteIndex, setQuoteIndex] = useState(0);
   const [now, setNow] = useState(() => new Date());
   const [cardTransform, setCardTransform] = useState("perspective(900px) rotateX(0deg) rotateY(0deg)");
-  const activeQuote = motivationalQuotes[quoteIndex % motivationalQuotes.length];
   const greeting = getGreeting(now);
   const currentTime = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" }).format(now);
   const currentDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "long", year: "numeric" }).format(now);
@@ -217,13 +218,9 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
   }, []);
 
   useEffect(() => {
-    const quoteTimer = window.setInterval(() => {
-      setQuoteIndex((current) => (current + 1) % motivationalQuotes.length);
-    }, 9000);
     const clockTimer = window.setInterval(() => setNow(new Date()), 60000);
 
     return () => {
-      window.clearInterval(quoteTimer);
       window.clearInterval(clockTimer);
     };
   }, []);
@@ -333,7 +330,7 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = (event.clientX - bounds.left) / bounds.width - 0.5;
     const y = (event.clientY - bounds.top) / bounds.height - 0.5;
-    setCardTransform(`perspective(900px) rotateX(${(-y).toFixed(2)}deg) rotateY(${x.toFixed(2)}deg)`);
+    setCardTransform(`perspective(900px) rotateX(${(-y * 9).toFixed(2)}deg) rotateY(${(x * 12).toFixed(2)}deg)`);
   }
 
   function handleCardLeave() {
@@ -353,23 +350,29 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
         </div>
       </div>
 
-      <section
-        className="premium-login-card"
-        aria-label="Acesso Filhos do Rei BJJ"
-        onMouseMove={handleCardMove}
-        onMouseLeave={handleCardLeave}
-        style={{ transform: cardTransform }}
-      >
+      <div className="login-layout">
+      <aside className="login-story" aria-label="Filhos do Rei Jiu-Jitsu">
+        <p className="login-edition">WILIAN LAGO · BRAZILIAN JIU-JITSU</p>
+        <div className="login-sculpture" onMouseMove={handleCardMove} onMouseLeave={handleCardLeave} aria-hidden="true">
+          <div className="login-medallion" style={{ transform: cardTransform }}>
+            <div className="login-orbit login-orbit-outer" /><div className="login-orbit login-orbit-inner" />
+            <img src="/logo-filhos-do-rei.png" alt="" draggable={false} />
+          </div>
+          <div className="login-plinth" />
+        </div>
+        <h2>O próximo nível<br />começa <em>no tatame.</em></h2>
+        <p className="login-story-copy">Seu treino, sua evolução e sua academia.<br />Tudo no mesmo lugar.</p>
+        <div className="login-values"><span>01 / Disciplina</span><span>02 / Respeito</span><span>03 / Evolução</span></div>
+      </aside>
+      <section className="premium-login-card" aria-label="Acesso Filhos do Rei BJJ">
         <div className="login-card-shine" aria-hidden="true" />
         <header className="login-identity">
-          <button className="login-logo-button" type="button" aria-label="Logo Filhos do Rei BJJ">
+          <div className="login-logo-button">
             <img src="/logo-filhos-do-rei.png" className="academy-logo" alt="Filhos do Rei BJJ Wilian Lago" />
-          </button>
-          <h1 className="login-title">FILHOS DO REI BJJ</h1>
-          <p className="login-subtitle">BRAZILIAN JIU-JITSU ACADEMY</p>
-          <p className="login-quote" key={activeQuote}>
-            {renderMotivationalQuote(activeQuote)}
-          </p>
+          </div>
+          <p className="login-form-kicker">FILHOS DO REI BJJ</p>
+          <h1 className="login-title">{mode === "login" ? "Bom ter você aqui." : mode === "register" ? "Sua jornada começa aqui." : "Vamos recuperar seu acesso."}</h1>
+          <p className="login-subtitle">{mode === "login" ? "Entre para acompanhar sua evolução." : mode === "register" ? "Preencha seus dados para solicitar o cadastro." : "Informe seus dados cadastrados na academia."}</p>
           {installPrompt && !installed && (
             <button type="button" className="pwa-install-button" onClick={installApp}>
               <Download size={16} />
@@ -489,6 +492,7 @@ function Login({ onLogin }: { onLogin: (session: Session, remember: boolean) => 
         </div>
       </section>
 
+      </div>
       <footer className="login-footer">
         <span>Versão 0.1.0</span>
         <p>
@@ -1357,7 +1361,7 @@ function StudentsPanel({ token, role }: { token: string; role: Session["user"]["
   );
 }
 
-function StudentDashboardView({ token }: { token: string }) {
+export function StudentDashboardView({ token }: { token: string }) {
   const { data, loading, error, reload } = useApi<StudentDashboard>("/student/dashboard", token);
   const [checkinLoading, setCheckinLoading] = useState(false);
   const [checkinMessage, setCheckinMessage] = useState("");
@@ -1508,44 +1512,18 @@ function StudentDashboardView({ token }: { token: string }) {
   }
 
   return (
-    <div className="student-evolution space-y-5" data-belt-theme={beltThemeKey}>
-      <PageTitle title={`Olá, ${firstName}`} subtitle="Sua evolução no tatame" />
-      <Card className="student-profile-card grid gap-5 lg:grid-cols-[auto_1fr_auto] lg:items-center">
-        <div className="profile-photo-shell">
-          <Avatar src={data.student.photo_url} name={studentName} size="lg" />
-          <label className="photo-action" aria-label="Adicionar ou trocar foto do perfil">
-            <Camera size={14} />
-            {photoLoading ? "Enviando..." : "Trocar foto"}
-            <input className="hidden" type="file" accept="image/*" disabled={photoLoading} onChange={updateProfilePhoto} />
-          </label>
-          {photoMessage && <p className="photo-feedback" aria-live="polite">{photoMessage}</p>}
-        </div>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-2xl font-black text-white md:text-3xl">{studentName}</h2>
-            <span className="graduation-badge">{graduationLabel}</span>
-            <Badge tone="green">Cadastro aprovado</Badge>
-          </div>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-300">
-            {studentGoal || "Cada treino é uma oportunidade de evolução. Combine seus próximos objetivos com o professor."}
-          </p>
-          <p className="mt-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-royal-gold">
-            <Shield size={14} /> Graduação acompanhada pelo aluno e definida pelo professor
-          </p>
-        </div>
-        <div className="student-level-card" aria-label={`Nível ${data.student.level}, ${data.student.xp} XP`}>
-          <p>Nível</p>
-          <strong>{data.student.level}</strong>
-          <span>{data.student.xp} XP</span>
-          <div className="student-level-line" />
-        </div>
-      </Card>
-      <BeltProgress
-        belt={data.student.belt}
-        stripes={safeStripes}
-        remaining={classesLeft}
-      />
-      <Card className={checkinCardClass}>
+    <div className="student-evolution home-workspace" data-belt-theme={beltThemeKey}>
+      <header className="home-heading">
+        <div><p className="home-kicker">Filhos do Rei · seu espaço no tatame</p><h1>Olá, {firstName}.</h1><p>Um treino de cada vez. Acompanhe sua jornada.</p></div>
+        <a className="home-jump" href="#meu-treino">Ver meu treino <ArrowRight size={18} /></a>
+      </header>
+      <div className="home-pulse" aria-label="Seu mês na academia">
+        <div><CalendarCheck size={19} /><span>Treinos no mês<strong>{data.monthlyAttendance || 0}</strong></span></div>
+        <div><Trophy size={19} /><span>Posição no ranking<strong>{data.rankingPosition ? `#${data.rankingPosition}` : "Sem posição"}</strong></span></div>
+        <div><BookOpen size={19} /><span>Técnicas estudadas<strong>{techniqueTotal}</strong></span></div>
+        <div><CreditCard size={19} /><span>Mensalidade<strong>{paymentStatus(data.payment?.status)}</strong></span></div>
+      </div>
+      <section id="meu-treino" className="home-training" aria-label="Seu próximo treino"><Card className={checkinCardClass}>
         <div className="grid gap-5 lg:grid-cols-[1fr_300px] lg:items-center">
           <div className="relative z-[1]">
             <div className="flex flex-wrap items-center gap-2">
@@ -1615,6 +1593,43 @@ function StudentDashboardView({ token }: { token: string }) {
           </div>
         </div>
       </Card>
+      </section>
+      <Card className="student-profile-card grid gap-5 lg:grid-cols-[auto_1fr_auto] lg:items-center">
+        <div className="profile-photo-shell">
+          <Avatar src={data.student.photo_url} name={studentName} size="lg" />
+          <label className="photo-action" aria-label="Adicionar ou trocar foto do perfil">
+            <Camera size={14} />
+            {photoLoading ? "Enviando..." : "Trocar foto"}
+            <input className="hidden" type="file" accept="image/*" disabled={photoLoading} onChange={updateProfilePhoto} />
+          </label>
+          {photoMessage && <p className="photo-feedback" aria-live="polite">{photoMessage}</p>}
+        </div>
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-2xl font-black text-white md:text-3xl">{studentName}</h2>
+            <span className="graduation-badge">{graduationLabel}</span>
+            <Badge tone="green">Cadastro aprovado</Badge>
+          </div>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-zinc-300">
+            {studentGoal || "Cada treino é uma oportunidade de evolução. Combine seus próximos objetivos com o professor."}
+          </p>
+          <p className="mt-3 inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-royal-gold">
+            <Shield size={14} /> Graduação acompanhada pelo aluno e definida pelo professor
+          </p>
+        </div>
+        <div className="student-level-card" aria-label={`Nível ${data.student.level}, ${data.student.xp} XP`}>
+          <p>Nível</p>
+          <strong>{data.student.level}</strong>
+          <span>{data.student.xp} XP</span>
+          <div className="student-level-line" />
+        </div>
+      </Card>
+      <BeltProgress
+        belt={data.student.belt}
+        stripes={safeStripes}
+        remaining={classesLeft}
+      />
+
       <div className="grid gap-4 xl:grid-cols-[1.25fr_.75fr]">
         <Card>
           <div className="mb-4 flex items-center justify-between gap-3">
@@ -1625,10 +1640,10 @@ function StudentDashboardView({ token }: { token: string }) {
             <Sparkles className="text-royal-gold" size={20} />
           </div>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <DevelopmentSignal icon={<CalendarCheck size={18} />} title="Disciplina" text="Em desenvolvimento" />
-            <DevelopmentSignal icon={<BookOpen size={18} />} title="Técnica" text="Construindo base" />
-            <DevelopmentSignal icon={<Trophy size={18} />} title="Resistência" text="Evoluindo sempre" />
-            <DevelopmentSignal icon={<Shield size={18} />} title="Mentalidade" text="Forjando caráter" />
+            <DevelopmentSignal icon={<CalendarCheck size={18} />} title="Presença" text={`${data.monthlyAttendance || 0} treinos neste mês`} />
+            <DevelopmentSignal icon={<BookOpen size={18} />} title="Técnica" text={`${techniqueTotal} técnicas registradas`} />
+            <DevelopmentSignal icon={<Trophy size={18} />} title="Experiência" text={`${data.student.xp} XP acumulados`} />
+            <DevelopmentSignal icon={<Shield size={18} />} title="Graduação" text={graduationLabel} />
           </div>
         </Card>
         <Card>
@@ -1665,21 +1680,7 @@ function StudentDashboardView({ token }: { token: string }) {
           </div>
         </Card>
       </div>
-      <Card>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="section-kicker">Estatísticas</p>
-            <h3 className="text-lg font-black text-white">Resumo rápido</h3>
-          </div>
-          <span className="text-xs text-royal-muted">Dados reais do sistema</span>
-        </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <EvolutionStat icon={<CalendarCheck size={18} />} label="Treinos no mês" value={data.monthlyAttendance || 0} />
-          <EvolutionStat icon={<Trophy size={18} />} label="Posição geral" value={data.rankingPosition ? `#${data.rankingPosition}` : "Sem ranking"} />
-          <EvolutionStat icon={<CreditCard size={18} />} label="Mensalidade" value={paymentStatus(data.payment?.status)} danger={data.payment?.status === "overdue"} />
-          <EvolutionStat icon={<BookOpen size={18} />} label="Técnicas" value={techniqueTotal} />
-        </div>
-      </Card>
+
     </div>
   );
 }
@@ -4356,10 +4357,6 @@ function shiftMonthValue(value: string, amount: number) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function formatMonthValue(value: string) {
-  const [year, month] = value.split("-").map(Number);
-  return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
-}
 
 function formatWeekDays(days?: number[]) {
   if (!days?.length) return "Sem dias definidos";
