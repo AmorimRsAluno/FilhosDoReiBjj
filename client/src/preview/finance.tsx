@@ -158,7 +158,7 @@ window.fetch = async (input, options) => {
       rankingPosition: 4,
       payment: { status: "paid" },
     });
-  if (path === "/student/finance") return json(studentPayments);
+  if (path === "/billing/my/payments") return json(studentPayments.map((p,i)=>({...p, provider_status: i===0?'PENDING':i===1?'OVERDUE':i===2?'REFUNDED':'RECEIVED', review_required:i===2, invoice_url:'https://www.asaas.com/i/preview-only', synced_at:due})));
   if (path === "/billing/status")
     return json({ enabled: true, environment: "sandbox", canCreate: false });
   if (path === "/billing/payments") return json(payments);

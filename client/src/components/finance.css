@@ -742,3 +742,10 @@
 /* Keep visually hidden table labels inside the horizontal scrolling region. */
 .finance-table-wrap { position: relative; max-width: 100%; }
 .finance-table th { position: relative; }
+.student-asaas-pay,.student-asaas-refresh {display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:44px;padding:12px 18px;border-radius:10px;font-weight:650;font-size:14px;}
+.student-asaas-pay {background:#e1ca88;color:#171b14;margin-top:16px;transition:background .18s;}
+.student-asaas-pay:hover {background:#f0dc9e;}
+.student-asaas-refresh {border:1px solid #ffffff28;color:#e3e5de;}
+.student-asaas-refresh:disabled {opacity:.55;cursor:wait;}
+.student-asaas-pay:focus-visible,.student-asaas-refresh:focus-visible {outline:2px solid #e1ca88;outline-offset:4px;}
+.finance-notice > svg {display:inline;vertical-align:middle;margin-right:8px;}

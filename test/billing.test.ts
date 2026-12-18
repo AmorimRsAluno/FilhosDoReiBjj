@@ -114,3 +114,32 @@ test('API protege permissoes atuais e webhook; desligada nao exige migracao',asy
   if(server)await new Promise<void>(r=>server.close(()=>r()));await f.db.close();
  }
 });
+
+test('financeiro do aluno isola titular e ambiente sem chamadas ao provedor',async()=>{
+ const f=await fixture(),saved={...process.env};let server:any;
+ try{
+  Object.assign(process.env,{ASAAS_ENABLED:'true',ASAAS_ENV:'sandbox',ASAAS_API_KEY:cfg.key,ASAAS_WEBHOOK_TOKEN:cfg.webhook});
+  await f.service.issue(f.payment,f.user);
+  await f.pool.query('UPDATE students SET user_id=$1 WHERE id=$2',[f.user,f.student]);
+  await f.pool.query("INSERT INTO user_permissions(user_id,permission_key) VALUES($1,'finance') ON CONFLICT DO NOTHING",[f.user]);
+  const app=express();app.use('/billing',billingRouter(f.pool,()=>{throw Error('Consulta nao pode acessar provedor');}));
+  server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));
+  const url=`http://127.0.0.1:${server.address().port}/billing/my/payments`;
+  const token=signToken({id:f.user,email:'test@test.invalid',name:'Teste',role:'student'});
+  const headers={Authorization:`Bearer ${token}`};
+  assert.equal((await fetch(url)).status,401);
+  let response=await fetch(url,{headers});assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  const rows=await response.json();assert.equal(rows.length,1);assert.equal(rows[0].id,f.payment);assert.equal(rows[0].cpf,undefined);
+  await f.pool.query("UPDATE billing.charges SET environment='production'");
+  assert.deepEqual(await (await fetch(url,{headers})).json(),[]);
+  await f.pool.query("UPDATE billing.charges SET environment='sandbox'");
+  await f.pool.query('UPDATE students SET user_id=NULL WHERE id=$1',[f.student]);
+  assert.deepEqual(await (await fetch(url+'?student_id='+f.student,{headers})).json(),[]);
+  await f.pool.query('DELETE FROM user_permissions WHERE user_id=$1',[f.user]);
+  assert.equal((await fetch(url,{headers})).status,403);
+ }finally{
+  if(server)await new Promise<void>(r=>server.close(()=>r()));await f.db.close();
+  for(const k of Object.keys(process.env))if(!(k in saved))delete process.env[k];Object.assign(process.env,saved);
+ }
+});

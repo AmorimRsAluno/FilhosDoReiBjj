@@ -19,6 +19,21 @@ export function billingRouter(pool:Pool,apiFactory:(cfg:Config)=>Api=provider){
   catch{return res.status(503).json({message:'Evento nao persistido.'});}
  });
  router.use(requireAuth);
+ // Only issued Asaas charges owned by the authenticated student. No provider writes.
+ router.get('/my/payments',async(req,res)=>{
+  const cfg=config();
+  if(!cfg)return res.status(503).json({message:'Financeiro temporariamente indisponível. Tente novamente mais tarde.'});
+  if(!(await pool.query("SELECT 1 FROM user_permissions WHERE user_id=$1 AND permission_key='finance'",[req.user!.id])).rows.length)
+   return res.status(403).json({message:'Acesso financeiro não autorizado.'});
+  const rows=await pool.query(`SELECT p.id,p.reference_month,c.amount AS value,c.due_date,p.paid_at,
+   c.provider_status,c.review_required,c.invoice_url,c.synced_at
+   FROM billing.charges c JOIN payments p ON p.id=c.payment_id
+   JOIN students s ON s.id=p.student_id
+   WHERE s.user_id=$1 AND c.environment=$2 AND c.provider_id IS NOT NULL
+   ORDER BY c.due_date DESC,p.id DESC`,[req.user!.id,cfg.environment]);
+  res.set('Cache-Control','no-store');
+  res.json(rows.rows);
+ });
  // Aluno pode consultar/cancelar somente a propria assinatura, sem acessar CPF do pagador.
  router.get('/my/subscriptions',async(req,res)=>{
   if(!config())return res.json([]);
